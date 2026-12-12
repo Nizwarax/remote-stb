@@ -4,6 +4,22 @@ Remote STB / mini PC Linux kamu dari mana saja. Satu domain, tanpa IP publik, ta
 
 Dibuat oleh **Deki_niswara**.
 
+## Contoh tampilan
+
+Screenshot web aslinya dengan data contoh, bukan STB orang beneran.
+
+![Dashboard Remote STB](docs/screenshots/dashboard.png)
+
+![Menu Kontrol dan Fitur](docs/screenshots/fitur.png)
+
+## APK Remote STB
+
+Unduh APK-nya di [Releases](https://github.com/Nizwarax/remote-stb/releases/latest).
+
+Pertama dibuka, APK nanya domain STB kamu sekali, contoh `stb.domaindia.id`, lalu kesimpan. Dashboard, Terminal, dan AdGuard ada dalam satu APK, login tidak hilang tiap dibuka, dan domain bisa diganti dari menu **Ganti Domain**. Sandi admin tidak disimpan di APK.
+
+## Fitur
+
 - Dashboard estetik: gambar router, lampu LAN beneran, IP + tombol salin, traffic live, CPU/RAM/disk/suhu, status layanan
 - Login admin (kamu yang bikin, tidak ada sandi demo/default)
 - Switch WiFi hotspot, kalau hardware + driver STB kamu mendukung mode AP
