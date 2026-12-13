@@ -92,7 +92,7 @@ async function doPower(a){let word=a=='reboot'?'REBOOT':'MATIKAN';let v=prompt(a
 loadFeatures();setInterval(loadFeatures,30000);
 tick();setInterval(tick,2000)
 </script></body></html>'''
-import hashlib,secrets,urllib.parse,hmac,re,signal
+import hashlib,secrets,urllib.parse,hmac,re,signal,http.client
 SESSIONS={};FAILS={};LOCK=threading.Lock()
 def jload(p,d=None):
  try:return json.load(open(p))
@@ -304,6 +304,49 @@ def feature_handle(c,method,p,body,sess):
   jsave(CFG+'/wifi.json',wf)
   return f_json(c,{'ok':True,'message':msg})
  return f_json(c,{'ok':False,'error':'Aksi tidak dikenal.'},'400 Bad Request')
+def adguard_proxy(c,method,path,lines,body):
+ # AdGuard Home di subpath /adguard/ (di belakang login admin). Redirect dan
+ # cookie ditulis ulang: AdGuard menjawab 302 Location: /login.html yang
+ # absolut dari root, jadi pipe mentah akan melempar browser keluar dari
+ # /adguard/. Aset dan API UI-nya sendiri relatif (control/...,
+ # login.<hash>.js), jadi cukup header ini.
+ prefix=path.startswith('/adguard')
+ up=(path[len('/adguard'):] or '/') if prefix else path
+ if not up.startswith('/'):up='/'+up
+ hop={'connection','content-length','transfer-encoding','keep-alive','upgrade','te','trailer','proxy-authorization','proxy-connection','host'}
+ H={}
+ for l in lines[1:]:
+  if ': ' in l:
+   k,v=l.split(': ',1)
+   if k.lower() in hop:continue
+   if k.lower()=='cookie':
+    v='; '.join(x for x in v.split('; ') if not x.startswith('stb_session='))
+    if not v:continue
+   H[k]=v
+ conn=http.client.HTTPConnection('127.0.0.1',3000,timeout=60)
+ try:
+  conn.request(method,up,body=body or None,headers=H)
+  r=conn.getresponse(); data=r.read()
+ except Exception:
+  return send(c,'502 Bad Gateway','AdGuard belum terpasang atau belum jalan.','text/plain; charset=utf-8')
+ finally:
+  conn.close()
+ out=[]
+ for k,v in r.getheaders():
+  lk=k.lower()
+  if lk in hop:continue
+  if lk=='location':
+   u=urllib.parse.urlparse(v)
+   if u.netloc and u.hostname in ('127.0.0.1','localhost'):
+    v=u.path+('?'+u.query if u.query else '')
+   if v.startswith('/') and not v.startswith('/adguard/'):v='/adguard'+v
+  elif lk=='set-cookie' and prefix:
+   v=re.sub(r';\s*Path=[^;]*','',v,flags=re.I)+'; Path=/adguard/'
+  out.append(f"{k}: {v}\r\n")
+ if 300<=r.status<400 and b'href="/' in data and b'href="/adguard/' not in data:
+  data=data.replace(b'href="/',b'href="/adguard/')
+ head=f"HTTP/1.1 {r.status} {r.reason}\r\n"+''.join(out)+f"Content-Length: {len(data)}\r\nConnection: close\r\n\r\n"
+ c.sendall(head.encode('latin-1','replace')+data)
 def handle(c,addr):
  try:
   data=b''
@@ -354,14 +397,10 @@ def handle(c,addr):
   if p.startswith('/terminal'):
    s=socket.create_connection(('127.0.0.1',7681));s.sendall(head+b'\r\n\r\n'+body)
    threading.Thread(target=pipe,args=(c,s),daemon=True).start();pipe(s,c);return
-  if p.startswith('/adguard') or p.startswith('/control/'):
-   np=path[8:] if p.startswith('/adguard') else path
-   if not np.startswith('/'):np='/'+np
-   lines[0]=method+' '+np+' HTTP/1.1'
-   try:s=socket.create_connection(('127.0.0.1',3000),timeout=5)
-   except:return send(c,'502 Bad Gateway','AdGuard belum terpasang atau belum jalan.','text/plain; charset=utf-8')
-   s.sendall(('\r\n'.join(lines)).encode()+b'\r\n\r\n'+body)
-   threading.Thread(target=pipe,args=(c,s),daemon=True).start();pipe(s,c);return
+  if p=='/adguard':
+   q=urllib.parse.urlparse(path).query
+   return send(c,'303 See Other','','text/plain',"Location: /adguard/"+('?'+q if q else '')+"\r\n")
+  if p.startswith('/adguard/') or p.startswith('/control/'):return adguard_proxy(c,method,path,lines,body)
   if p in ('/api/features','/api/backup','/api/action'):return feature_handle(c,method,p,body,sess)
   if p.startswith('/api/wifi') and method=='POST':
    try:q=json.loads(body or b'{}')
